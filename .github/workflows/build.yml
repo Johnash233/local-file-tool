@@ -1,0 +1,31 @@
+name: Build Windows Electron App
+
+on:
+  push:
+    branches: [ main, master ] # 每次修改代码保存时自动编译
+  workflow_dispatch:           # 也支持在网页上随时手动点按钮编译
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v6
+
+      - name: 配置 Node.js 环境
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: 安装 Electron 与打包工具
+        run: npm install -D electron electron-builder
+
+      - name: 编译打包 Windows .exe
+        run: npx electron-builder --win --publish never
+
+      - name: 上传编译成品
+        uses: actions/upload-artifact@v6
+        with:
+          name: LocalFileTool-Windows
+          path: dist/*.exe
