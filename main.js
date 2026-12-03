@@ -5,10 +5,10 @@ const fsp = fs.promises;
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1000,
-    height: 700,
-    minWidth: 800,
-    minHeight: 550,
+    width: 1120,
+    height: 720,
+    minWidth: 900,
+    minHeight: 560,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -16,7 +16,6 @@ function createWindow() {
     }
   });
 
-  // 隐藏默认顶部菜单栏，界面更清爽
   win.setMenuBarVisibility(false);
   win.loadFile('index.html');
 }
@@ -32,7 +31,59 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// 1. 选择文件夹
+// ===== 收藏数据持久化（存放在系统 AppData 目录，绿色版重启也不丢失）=====
+function getFavoritesFilePath() {
+  return path.join(app.getPath('userData'), 'favorites.json');
+}
+
+async function readFavorites() {
+  const filePath = getFavoritesFilePath();
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const content = await fsp.readFile(filePath, 'utf-8');
+    const parsed = JSON.parse(content);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeFavorites(list) {
+  const filePath = getFavoritesFilePath();
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, JSON.stringify(list, null, 2), 'utf-8');
+}
+
+// 获取收藏列表
+ipcMain.handle('get-favorites', async () => {
+  return await readFavorites();
+});
+
+// 添加收藏
+ipcMain.handle('add-favorite', async (_, dirPath) => {
+  if (!dirPath) return await readFavorites();
+  const normalized = path.normalize(dirPath);
+  const list = await readFavorites();
+  const exists = list.some(item => item.path.toLowerCase() === normalized.toLowerCase());
+
+  if (!exists) {
+    const folderName = path.basename(normalized) || normalized;
+    list.push({ name: folderName, path: normalized });
+    await writeFavorites(list);
+  }
+  return list;
+});
+
+// 取消收藏
+ipcMain.handle('remove-favorite', async (_, dirPath) => {
+  const normalized = path.normalize(dirPath);
+  const list = await readFavorites();
+  const nextList = list.filter(item => item.path.toLowerCase() !== normalized.toLowerCase());
+  await writeFavorites(nextList);
+  return nextList;
+});
+
+// ===== 原有文件处理功能 =====
 ipcMain.handle('select-folder', async () => {
   const result = await dialog.showOpenDialog({
     title: '选择要处理的文件夹',
@@ -42,8 +93,11 @@ ipcMain.handle('select-folder', async () => {
   return result.filePaths[0];
 });
 
-// 2. 扫描文件夹内的文件（仅限当前层级的普通文件，不误动子目录）
 ipcMain.handle('scan-folder', async (_, dirPath) => {
+  if (!fs.existsSync(dirPath)) {
+    throw new Error('该文件夹不存在或已被移动/删除');
+  }
+
   const entries = await fsp.readdir(dirPath, { withFileTypes: true });
   const files = [];
 
@@ -62,7 +116,7 @@ ipcMain.handle('scan-folder', async (_, dirPath) => {
         mtime: stat.mtimeMs
       });
     } catch {
-      // 忽略无权限读取的系统隐藏文件
+      // 忽略无权限读取的系统文件
     }
   }
 
@@ -70,7 +124,6 @@ ipcMain.handle('scan-folder', async (_, dirPath) => {
   return files;
 });
 
-// 3. 批量重命名（带防覆盖与非法字符检查）
 ipcMain.handle('batch-rename', async (_, dirPath, renameList) => {
   const invalidChars = /[<>:"/\\|?*]/;
   let successCount = 0;
@@ -89,7 +142,6 @@ ipcMain.handle('batch-rename', async (_, dirPath, renameList) => {
     const oldPath = path.join(dirPath, oldName);
     const newPath = path.join(dirPath, newName);
 
-    // Windows 文件名不区分大小写：如果不是仅修改大小写且目标已存在，则跳过防止覆盖
     const isCaseOnlyChange = oldName.toLowerCase() === newName.toLowerCase();
     if (!isCaseOnlyChange && fs.existsSync(newPath)) {
       skipped.push(`${oldName} -> 目标文件 ${newName} 已存在，已跳过`);
@@ -107,7 +159,6 @@ ipcMain.handle('batch-rename', async (_, dirPath, renameList) => {
   return { successCount, skipped, errors };
 });
 
-// 4. 按扩展名自动分类整理
 ipcMain.handle('organize-by-ext', async (_, dirPath) => {
   const entries = await fsp.readdir(dirPath, { withFileTypes: true });
   let movedCount = 0;
@@ -139,7 +190,6 @@ ipcMain.handle('organize-by-ext', async (_, dirPath) => {
   return { movedCount, skipped, errors };
 });
 
-// 5. 在 Windows 资源管理器中打开文件夹
 ipcMain.handle('open-folder', async (_, dirPath) => {
   if (dirPath) await shell.openPath(dirPath);
 });
