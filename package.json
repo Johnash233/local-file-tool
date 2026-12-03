@@ -1,0 +1,25 @@
+{
+  "name": "local-file-tool",
+  "version": "1.0.0",
+  "description": "Windows 本地文件处理工具",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.local.filetool",
+    "productName": "LocalFileTool",
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "本地文件处理工具"
+    }
+  }
+}
