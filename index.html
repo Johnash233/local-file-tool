@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>本地文件处理工具</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+      background: #f3f5f9;
+      color: #222;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: #fff;
+      padding: 14px 20px;
+      border-bottom: 1px solid #e2e6ee;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .path-box {
+      flex: 1;
+      background: #f6f8fb;
+      border: 1px solid #dce1ea;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 13px;
+      color: #444;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    button.secondary { background: #e2e8f0; color: #334155; }
+    button.secondary:hover { background: #cbd5e1; }
+    button.success { background: #059669; }
+    button.success:hover { background: #047857; }
+
+    .panel {
+      background: #fff;
+      margin: 12px 16px 0;
+      border-radius: 8px;
+      border: 1px solid #e2e6ee;
+      padding: 14px 16px;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #eef1f6;
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: #475569;
+      font-weight: 600;
+      padding: 6px 12px;
+    }
+    .tab-btn.active {
+      background: #eff6ff;
+      color: #2563eb;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .controls label {
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #475569;
+    }
+    input[type="text"] {
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      font-size: 13px;
+      width: 130px;
+    }
+    .table-wrap {
+      flex: 1;
+      margin: 12px 16px;
+      background: #fff;
+      border-radius: 8px;
+      border: 1px solid #e2e6ee;
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      text-align: left;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      color: #475569;
+      font-weight: 600;
+    }
+    tr:hover td { background: #f8fafc; }
+    .changed { color: #2563eb; font-weight: 600; }
+    .unchanged { color: #94a3b8; }
+    .empty-tip {
+      text-align: center;
+      padding: 50px 20px;
+      color: #94a3b8;
+    }
+    footer {
+      background: #fff;
+      border-top: 1px solid #e2e6ee;
+      padding: 8px 18px;
+      font-size: 12px;
+      color: #475569;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="btnSelect">📂 选择文件夹</button>
+    <div id="pathDisplay" class="path-box">尚未选择文件夹</div>
+    <input type="text" id="filterInput" placeholder="筛选文件名..." style="width: 150px;" />
+    <button id="btnRefresh" class="secondary" disabled>刷新</button>
+    <button id="btnOpenDir" class="secondary" disabled>打开目录</button>
+  </header>
+
+  <div class="panel">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="rename">批量重命名</button>
+      <button class="tab-btn" data-tab="organize">按格式一键分类</button>
+    </div>
+
+    <!-- 功能一：批量重命名 -->
+    <div id="tab-rename" class="controls">
+      <label>前缀 <input type="text" id="prefix" placeholder="例如: 2026_" /></label>
+      <label>后缀 <input type="text" id="suffix" placeholder="例如: _已审" /></label>
+      <label>查找 <input type="text" id="findText" placeholder="原文字" /></label>
+      <label>替换为 <input type="text" id="replaceText" placeholder="新文字" /></label>
+      <label><input type="checkbox" id="useIndex" /> 附加序号(001)</label>
+      <button id="btnRunRename" class="success" disabled>执行重命名</button>
+    </div>
+
+    <!-- 功能二：按扩展名分类 -->
+    <div id="tab-organize" class="controls hidden">
+      <span style="font-size:13px; color:#475569;">
+        将当前文件夹中的所有文件，自动按扩展名（如 PDF、JPG、DOCX）移动到对应子文件夹中，不覆盖已有同名文件。
+      </span>
+      <button id="btnRunOrganize" class="success" disabled>开始一键分类</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 35%;">原文件名</th>
+          <th style="width: 35%;">重命名预览</th>
+          <th style="width: 12%;">大小</th>
+          <th style="width: 18%;">修改时间</th>
+        </tr>
+      </thead>
+      <tbody id="fileListBody">
+        <tr><td colspan="4" class="empty-tip">请点击左上角「选择文件夹」加载本地文件</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    <span id="statsText">共 0 个文件</span>
+    <span id="statusMsg">就绪</span>
+  </footer>
+
+  <script>
+    let currentDir = '';
+    let allFiles = [];
+
+    const els = {
+      btnSelect: document.getElementById('btnSelect'),
+      btnRefresh: document.getElementById('btnRefresh'),
+      btnOpenDir: document.getElementById('btnOpenDir'),
+      pathDisplay: document.getElementById('pathDisplay'),
+      filterInput: document.getElementById('filterInput'),
+      prefix: document.getElementById('prefix'),
+      suffix: document.getElementById('suffix'),
+      findText: document.getElementById('findText'),
+      replaceText: document.getElementById('replaceText'),
+      useIndex: document.getElementById('useIndex'),
+      btnRunRename: document.getElementById('btnRunRename'),
+      btnRunOrganize: document.getElementById('btnRunOrganize'),
+      fileListBody: document.getElementById('fileListBody'),
+      statsText: document.getElementById('statsText'),
+      statusMsg: document.getElementById('statusMsg')
+    };
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    }
+
+    function formatTime(ms) {
+      const d = new Date(ms);
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function getFilteredFiles() {
+      const kw = els.filterInput.value.trim().toLowerCase();
+      if (!kw) return allFiles;
+      return allFiles.filter(f => f.name.toLowerCase().includes(kw));
+    }
+
+    function computeNewName(file, index) {
+      let base = file.baseName;
+      const find = els.findText.value;
+      const replace = els.replaceText.value;
+      if (find) {
+        base = base.split(find).join(replace);
+      }
+      base = els.prefix.value + base + els.suffix.value;
+      if (els.useIndex.checked) {
+        base += '_' + String(index + 1).padStart(3, '0');
+      }
+      return base + file.ext;
+    }
+
+    function renderTable() {
+      const files = getFilteredFiles();
+      const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+      els.statsText.textContent = `显示 ${files.length} / 共 ${allFiles.length} 个文件（总大小：${formatSize(totalSize)}）`;
+
+      const hasFiles = files.length > 0;
+      els.btnRunRename.disabled = !hasFiles;
+      els.btnRunOrganize.disabled = allFiles.length === 0;
+
+      if (!currentDir) return;
+      if (!hasFiles) {
+        els.fileListBody.innerHTML = '<tr><td colspan="4" class="empty-tip">当前没有匹配的文件</td></tr>';
+        return;
+      }
+
+      els.fileListBody.innerHTML = files.map((file, idx) => {
+        const newName = computeNewName(file, idx);
+        const isChanged = newName !== file.name;
+        return `
+          <tr>
+            <td>${escapeHtml(file.name)}</td>
+            <td class="${isChanged ? 'changed' : 'unchanged'}">${isChanged ? escapeHtml(newName) : '（无变化）'}</td>
+            <td>${formatSize(file.size)}</td>
+            <td>${formatTime(file.mtime)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadFolder(dirPath) {
+      currentDir = dirPath;
+      els.pathDisplay.textContent = dirPath;
+      els.btnRefresh.disabled = false;
+      els.btnOpenDir.disabled = false;
+      els.statusMsg.textContent = '正在扫描文件...';
+      try {
+        allFiles = await window.fileAPI.scanFolder(dirPath);
+        renderTable();
+        els.statusMsg.textContent = '扫描完成';
+      } catch (err) {
+        els.statusMsg.textContent = '读取失败：' + err.message;
+      }
+    }
+
+    // 事件绑定
+    els.btnSelect.addEventListener('click', async () => {
+      const dir = await window.fileAPI.selectFolder();
+      if (dir) await loadFolder(dir);
+    });
+
+    els.btnRefresh.addEventListener('click', () => {
+      if (currentDir) loadFolder(currentDir);
+    });
+
+    els.btnOpenDir.addEventListener('click', () => {
+      if (currentDir) window.fileAPI.openFolder(currentDir);
+    });
+
+    ['input', 'change'].forEach(evt => {
+      [els.filterInput, els.prefix, els.suffix, els.findText, els.replaceText, els.useIndex]
+        .forEach(el => el.addEventListener(evt, renderTable));
+    });
+
+    // Tab 切换
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.getElementById('tab-rename').classList.toggle('hidden', tab !== 'rename');
+        document.getElementById('tab-organize').classList.toggle('hidden', tab !== 'organize');
+      });
+    });
+
+    // 执行批量重命名
+    els.btnRunRename.addEventListener('click', async () => {
+      const files = getFilteredFiles();
+      const renameList = files
+        .map((f, idx) => ({ oldName: f.name, newName: computeNewName(f, idx) }))
+        .filter(item => item.oldName !== item.newName);
+
+      if (renameList.length === 0) {
+        els.statusMsg.textContent = '没有需要重命名的文件，请先填写规则';
+        return;
+      }
+      if (!confirm(`确定要重命名这 ${renameList.length} 个文件吗？`)) return;
+
+      const res = await window.fileAPI.batchRename(currentDir, renameList);
+      await loadFolder(currentDir);
+      els.statusMsg.textContent = `重命名完成：成功 ${res.successCount} 个，跳过 ${res.skipped.length} 个，失败 ${res.errors.length} 个`;
+      if (res.skipped.length || res.errors.length) {
+        alert([...res.skipped, ...res.errors].join('\n'));
+      }
+    });
+
+    // 执行一键分类
+    els.btnRunOrganize.addEventListener('click', async () => {
+      if (!confirm(`确定要将当前目录中的 ${allFiles.length} 个文件按扩展名分类到子文件夹吗？`)) return;
+      const res = await window.fileAPI.organizeByExt(currentDir);
+      await loadFolder(currentDir);
+      els.statusMsg.textContent = `分类完成：移动 ${res.movedCount} 个，跳过 ${res.skipped.length} 个，失败 ${res.errors.length} 个`;
+      if (res.skipped.length || res.errors.length) {
+        alert([...res.skipped, ...res.errors].join('\n'));
+      }
+    });
+  </script>
+</body>
+</html>
